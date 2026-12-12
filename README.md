@@ -1,5 +1,12 @@
 # Moving Away from the Flow: Population Change After the 2018 Eruption
 
+<p align="center">
+<img width="1200" height="720" alt="lava-fissure-hawaii" src="https://github.com/user-attachments/assets/3a6fb51b-1dff-4a96-accc-fc8460f15480" />
+</p>
+<p align ="center">
+<a href ="https://www.theguardian.com/us-news/2018/jun/20/hawaii-volcano-eruption-kilauea-natural-wonders-destroyed-kapoho-bay">Source: The Guardian</a>
+</p>
+
 ## About
 In May 2018, Kīlauea erupted in lower Puna on the Big Island, destroying about 700 homes and displacing thousands of people (Houghton et al., 2021). This analysis seeks to answer this statistical question: *How did population change across Hawai'i County after the 2018 Kīlauea eruption, and did it differ by proximity to the lava flow?*
 

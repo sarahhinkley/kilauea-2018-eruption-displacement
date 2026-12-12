@@ -1,0 +1,306 @@
+---
+title: "Moving Away from the Flow: Population Change After the 2018 Eruption"
+author: "Sarah A. Hinkley"
+date: 12-11-2026
+format:
+  html:
+    code-fold: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+# Introduction
+In May 2018, Kīlauea started erupting in lower Puna on the Big Island. Fissures opened in Leilani Estates on May 3, and over the next few months about 24 fissures erupted in the area (Neal et al., 2018). Fissure 8 produced most of the lava (Meredith et al., 2022). The eruption ended in early August. About 700 homes had been destroyed and thousands of people had been evacuated (Houghton et al., 2021). Some neighborhoods, like Leilani Estates, were mostly covered by lava or the roads were cut off by the lava flows.
+
+Majority of lower Puna is in lava hazard zones 1 and 2, which are the highest-risk zones on the island (United States Geological Survey, 1997). Lower Puna is at such great risk because the East Rift Zone that runs right through it. But because of this risk, land was cheap and, prior to the eruption, Puna was one of the fastest-growing parts of the Big Island (Romero, 2018). However, incomes in Puna were also lower than in other parts of the island, and it was hard to get home insurance in the high-risk zones, so many people lost their homes without much financial help (Dayton, 2024).
+
+After the eruption, thousands of displaced people had to find new places to live. Understanding where they went can help communities prepare for future eruptions. This project looks at how population changed across Hawaiʻi County and whether areas closer to the lava flow changed differently than areas farther away.
+
+## About the Data
+This analysis uses two main data sources:
+
+### American Community Survey (ACS)
+The population, income, and renter and owner data come from ACS 5-year estimates for census tracts in Hawai'i County. I used data from 2013–2017 (which is entirely before the May 2018 eruption) and 2019–2023 (which is entirely after it). Each value is based on survey responses collected over five years. The data was downloaded using the `tidycensus` package, which required creating an API Key. 
+
+### USGS Lava Flow 
+The extent of the 2018 lava flow comes from U.S. Geological Survey shapefiles of the Fissure 8 lava flow (Flow A and Flow B). Fissure 8 produced most of the lava during the eruption, so the two flows were combined into one shape to represent the affected area. Each tract's distance from this shape was calculated in kilometers.
+
+## Central Question
+This analysis seeks to answer this statistical question: *How did population change across Hawai'i County after the 2018 Kīlauea eruption, and did it differ by proximity to the lava flow?*
+
+## Variables
+| Variable | Description | Type of Variable |
+|---|---|---|
+| `percent_change` | Change in tract population between the 2013–2017 and 2019–2023 ACS 5-year estimates | Continuous Response |
+| `dist_lava_km` | Distance (km) from each census tract to the 2018 Fissure 8 lava flow (Flow A and Flow B combined) | Continuous (Main) Predictor |
+| `renter_share` | Proportion of renter households to owner households from the 2013–2017 ACS 5-year estimate | Numeric Predictor | 
+| `Median_HIE_2017` | Median household income from the 2013–2017 ACS 5-year estimates, in 2017 inflation-adjusted dollars | Numeric Predictor |
+
+**Note:** The geographic distribution of wealth is not included in the statistical model because it is difficult to measure directly. In the DAG below, it affects both a tract's distance from the lava flow and its median household income. Because income is on the path between wealth and population change, adjusting for median household income accounts for the influence of wealth without needing to measure it directly.
+
+## DAG
+```{mermaid}
+flowchart LR
+  LF{"Distance from Lava Flow: Main Predictor"} --> PC{"Change in Population 2017 ACS to 2023 ACS: Response"}
+  GDW{"Geographic Distribution of Wealth: Not Included in Statistical Model"} --> LF
+  GDW --> MHI{"Median Household Income (from 2017 ACS)"}
+  MHI --> RS{"Share of Renters (from 2017 ACS)"}
+  RS --> PC
+  MHI --> PC
+```
+
+As shown in the DAG, median household income affects renter share, and renter share affects population change. Since the model already adjusts for median household income, the influence of renter share is already accounted for, so it does not need to be included. The final model will look at the relationship between distance from the lava flow and population change, adjusting only for median household income.
+
+$$
+\begin{aligned}
+\text{Pb} = \beta_0 &+ \beta_1 \text{distlavakm} + \beta_2 \text{MedianHIE2017}+ \varepsilon
+\end{aligned}
+$$
+$$
+\varepsilon \sim N(0, \sigma)
+$$
+
+$$
+H_0: \beta_1 = 0
+$$
+$$
+H_A: \beta_1 \neq 0
+$$
+
+Said simply, the null hypothesis states that there is not a relationship between population change and distance from the lava flow. The alternative hypothesis states that there is a relationship between population change and distance from the lava flow. 
+
+
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+#| output: false
+library(tidyverse)
+library(sf) # to create maps
+library(tidycensus) # to access census data
+```
+
+```{r}
+# POTENTIALLY REMOVE LATER 
+#census_api_key("2466385995cfe3290b7fde968efdf603c3251a56", install = TRUE, overwrite=TRUE)
+```
+
+# Data Exploration and Visualization
+## Access Census Data
+Use `get_acs()` to retrieve the 5-year estimates for census tracts in Hawai'i County from 2013-2017 and 2019-2023.
+```{r}
+acs_2017 <- get_acs(
+  geography = "tract",
+  survey = "acs5", #(2013-2017)
+  variables = c(Total_Population="B01003_001", Median_HI="B19013_001", Owner="B25003_002", Renter="B25003_003"),
+  state = "HI",
+  county = "Hawaii County",
+  geometry = TRUE,
+  output = "wide",
+  year = 2017
+)
+
+acs_2023 <- get_acs(
+  geography = "tract",
+  survey = "acs5", #(2019-2023)
+  variables = c(Total_Population="B01003_001", Median_HI="B19013_001", Owner="B25003_002", Renter="B25003_003"),
+  state = "HI",
+  county = "Hawaii County",
+  geometry = TRUE,
+  output = "wide",
+  year = 2023
+)
+``` 
+
+
+
+## Census Tract Boundaries in Hawai'i County Before and After the 2020 Census
+```{r}
+#| layout-ncol: 2
+#| fig-cap:
+#|   - "2013–2017 ACS tracts"
+#|   - "2019–2023 ACS tracts"
+
+ggplot(acs_2017) + geom_sf(fill = "steelblue", color = "white") + theme_void()
+ggplot(acs_2023) + geom_sf(fill = "skyblue", color = "white") + theme_void()
+```
+
+The figure above shows the census tract boundaries used in the 2013–2017 and 2019–2023 ACS. After the 2020 Census, several tracts were redrawn or split. As a result, the 2013–2017 data had to be interpolated onto the newer boundaries before the two periods could be compared.
+
+## Matching 2017 and 2023 Census Tracts
+To compare population between the two periods, the 2013–2017 data was moved onto the 2020 tract boundaries using areal-weighted interpolation, which splits each older tract's values among the newer tracts based on how much area they overlap. Also, for the sake of coefficient interpretability, the units on median household income were converted to thousands of dollars. 
+```{r}
+# 2019–2023 ACS
+acs_2023_pop <- acs_2023 |> 
+  select(pop2023 = Total_PopulationE) |> 
+  filter(pop2023 > 0) |>
+  st_make_valid()
+
+# 2013–2017 ACS
+acs_2017_pop <- acs_2017 |> 
+  select(pop2017 = Total_PopulationE, Median_HIE_2017 = Median_HIE, RenterE_2017 = RenterE,
+        OwnerE_2017 = OwnerE) |> 
+  filter(pop2017 > 0) |> 
+  st_make_valid() |> 
+  st_interpolate_aw(acs_2023_pop, extensive = TRUE) # split 2017 values onto 2023 tracts by overlapping area
+
+# Combine both periods and calculate population change
+acs_all <- st_join(acs_2017_pop, acs_2023_pop) |> 
+  mutate(percent_change = (pop2023 - pop2017) / pop2017)
+
+# Convert `Median_HIE_2017` into thousands of dollars
+acs_all$Median_HIE_2017 <- acs_all$Median_HIE_2017/1000
+
+# Convert `RenterE_2017` into the share of renters to owners
+acs_all$RenterE_2017 <- acs_all$RenterE_2017/(acs_all$RenterE_2017 + acs_all$OwnerE_2017)
+```
+
+For the following histograms, it is important to note that the counts reflect the joined dataset (249 rows), where some census tracts appear more than once. 
+```{r}
+# Plot the distribution of the median household income
+ggplot(data=acs_all, aes(x = Median_HIE_2017)) +
+  geom_histogram(fill = "paleturquoise") +
+  labs(title = "Median Household Income across Hawai'i County",
+       x="Median Household Income (in Thousands of Dollars)", 
+       y="Number of Observations")
+```
+
+The median household income ranges between $5,000 and $80,000 across Hawai'i County.
+
+```{r}
+# Visualize the response variable (percent change in population)
+ggplot(acs_all, aes(fill = percent_change)) +
+  geom_sf() +
+  scale_fill_distiller(palette = "RdYlBu", direction = 1) +
+  labs(title = "Population Change by Census Tract in Hawaiʻi County",
+       subtitle = "2013–2017 to 2019–2023 ACS", fill = "Population Change\n(proportion)", caption = "Values are proportions (ex. 0.5 = 50% growth, -0.5 = 50% loss)")
+```
+
+It is important to note that because tracts were matched to neighboring tracts in the spatial join, some tracts may display a neighboring tract's value. Also, the extreme values may be artifacts as a result of the interpolation. 
+
+## Import Fissure Data
+Because the lava flow at Fissure 8 was so large, the data is broken up into two shapefiles (Flow A and Flow B). To use this data to measure the distance of census tracts from the lava flow, we will have to first merge the two shapefiles. 
+```{r}
+#| message: false
+#| warning: false
+#| output: false
+# Import data on Fissure 8 Flow A and B
+fissure8_flowa <- st_read("data/fissure8_flowA/KIL_2018_LERZ_Fissure08FlowA.shp")
+fissure8_flowb <- st_read("data/fissure8_flowB/KIL_2018_LERZ_Fissure08FlowB.shp")
+
+# Check `fissure8_flowa` and `fissure8_flowb` have same CRS
+st_crs(fissure8_flowa) == st_crs(fissure8_flowb)  
+
+# Merge `fissure8_flowa` and `fissure8_flowb` into `lava_flow` (a single lava flow path)
+lava_flow <- bind_rows(fissure8_flowa, fissure8_flowb) |>   # stack them into one layer
+  st_make_valid() |>
+  st_union()
+
+# Transform `acs_all` CRS to match `lava_flow` CRS
+acs_all <- st_transform(acs_all, crs = st_crs(lava_flow))
+
+# Create a column in `acs_all` that shows distance from lava flow (in kilometers)
+acs_all <- acs_all |>
+  mutate(dist_lava_km= as.numeric(st_distance(geometry, lava_flow)) /1000)
+```
+
+## Visualize Fissure Data
+In the following plot, the census tracts in Hawai'i County are shown in gray and the lava flow from Fissure 8 is shown in red. 
+```{r}
+ggplot() +
+  geom_sf(data = acs_all, fill = "grey92", color = "white", linewidth = 0.3) +
+  geom_sf(data = lava_flow, fill = "red", color = NA) +
+  labs(title = "2018 Fissure 8 Lava Flow in Hawai'i County") +
+  theme_void()
+```
+
+Similar to the income histogram above, the histogram below shows how distances from the lava flow are spread out across the data.
+```{r}
+# Plot the distribution of the distances from the lava flow
+ggplot(acs_all, aes(x = dist_lava_km)) +
+  geom_histogram(binwidth = 20, fill = "lightseagreen", color = "white") +
+  labs(title = "Distance from the 2018 Lava Flow across Hawai'i County",
+       x = "Distance from Lava Flow (km)",
+       y = "Number of Observations")
+```
+
+This distribution is bimodal. Most observations either fall within about 40 km of the lava flow or about 70–130 km away.
+
+# Using a Linear Model
+For this analysis, I use a linear model. The response variable (population change) is continuous and the main predictor (distance from lava flow) is also continuous. The goal of this analysis is to estimate how population changes shift as distance increases, while adjusting for pre-eruption median household income. 
+
+## Regression
+```{r}
+dist_income_lm <- lm(percent_change ~ dist_lava_km + Median_HIE_2017 , data = acs_all)
+summary(dist_income_lm)
+```
+
+The coefficients of this regression tell us that: 
+
+- For every additional kilometer from the lava flow, on average population change increased by about 0.93%, holding median household income constant. This means that the tracts farther from the lava flow tended to see more population growth.
+
+- For every additional $1,000 in 2013–2017 median household income, population change decreased by about 3.5% on average, holding distance from the lava flow constant. Tracts with higher incomes tended to grow less or lose population. One possible explanation to explore could be that higher-income households have more financial ability to move. 
+
+Based on their p-values, both of these coefficients are statistically significant. 
+
+## Visualizing the Regression
+```{r}
+ggplot(acs_all, aes(x = dist_lava_km, y = percent_change)) +
+  geom_point(aes(colour = Median_HIE_2017), alpha = 0.6) +
+  geom_smooth(method = "lm", colour = "black", fill = "grey60", alpha = 0.15) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Population Change vs. Distance from the 2018 Lava Flow",
+       x = "Distance from Lava Flow (km)",
+       y = "Population Change (2013–2017 to 2019–2023)",
+       colour = "Median household\nincome ($1,000s)") +
+  theme_bw()
+```
+
+This figure shows the relationship between distance from the lava flow and population change between the 2013–2017 and 2019–2023 ACS. Each point is colored by median household income, and the black line shows the overall trend, with the grey band showing the 95% confidence interval. In the regression model, with every kilometer from the lava flow, population change increased by about 0.93% on average, holding median household income constant.
+
+In this figure, the points fall into two main groups. One group is within about 40 km of the lava flow and the other is about 65–115 km away. Almost all the tracts are either relatively close to the lava flow or far from it. Because of this, it's hard to tell if the farther tracts grew more because of the eruption or for other reasons.
+
+The figure also shows that the largest population increases occurred in tracts with very low median household incomes. It is likely that these values are artifacts of the interpolation, which divided population and median income by area when tracts were split. A small piece of a split tract could end up with too few 2017 residents and a low income, which would make its population change look much larger than it really was and result in those extreme values. Because of this, the association between income and population change should be interpreted carefully. The vertical stacks of points at some distances can be attributed to the interpolation, where some tracts appear more than once in the data.
+
+## Confidence Interval
+```{r}
+# 95% confidence interval of the beta values
+confint(dist_income_lm)
+```
+
+Across the 95% confidence interval, `Median_HIE_2017` is always negative and `dist_lava_km` is always positive. This further supports the statistical claim that they are significant and can be used to interpret the relationship between proximity to lava flow and population change. 
+
+
+# Limitations
+Census tract boundaries changed between the 2013–2017 and 2019–2023 ACS because tracts were redrawn after the 2020 Census. To compare the two periods, I had to interpolate the 2013–2017 data onto the newer tract boundaries. This method assumes people are spread evenly across each tract, which is not true on the Big Island, where large parts of many tracts are empty land. Because of this, some of the 2017 values (and the percent changes calculated from them) may not be accurate.
+
+There are also not many census tracts on the island, so the sample size for this analysis is small. With fewer tracts, the estimates are less precise.
+
+Census tracts that are close to each other are likely to have similar population changes. This is called spatial autocorrelation and it means the tracts are not fully independent of each other. However, this independence is an assumption of linear regression. This analysis does not account for it, so future analyses could address this by testing for spatial autocorrelation and using a spatial regression model.
+
+# Conclusion
+In this analysis, we looked at whether distance from the 2018 Kīlauea eruption was related to population change in Hawai'i County census tracts. The p-value for distance from the lava flow coefficient was less than 0.001 (below 0.05) so I rejected the null hypothesis and concluded that there is evidence of a relationship between population change and distance from the lava flow.
+
+Tracts farther from the lava flow tended to grow more. For every additional kilometer from the lava flow, population change increased by about 0.93% on average, holding median household income constant. One possible explanation is that people displaced by the eruption moved to areas farther from Puna. But the tracts that were far from the eruption may have been growing for other reasons, so it is hard to assume how much of this could be attributed to the eruption. And for every additional $1,000 in median household income, population change decreased by about 3.5% on average, holding distance constant. But while these results suggest a relationship, they are not proof that the eruption caused the change. 
+
+I used median household income in this analysis as a proxy for how wealth is distributed across the island. Future analyses could look for other variables, like home values or poverty rates, to get a better picture of how wealth relates to where people moved after the eruption. Even with its limitations, looking at population change after the eruption is a step toward understanding how people respond to natural disasters.
+
+# Citations  
+Dayton, Kevin. (2024). Insurance Prices Threaten An Affordable Housing Oasis in Hawaii. *Honolulu Civil Beat.* https://www.civilbeat.org/2024/10/insurance-prices-threaten-an-affordable-housing-oasis-in-hawaii/
+
+Houghton et al. (2021). Land, lava, and disaster create a social dilemma after the 2018 eruption of Kīlauea volcano.*Nature Communications, 12(1223).* https://doi.org/10.1038/s41467-021-21455-2 
+
+Meredith et al. (2022). Damage assessment for the 2018 lower East Rift Zone lava flows of Kīlauea volcano, Hawai'i. *Bulletin of Volcanology, 84(65), 1-23.* https://doi.org/10.1007/s00445-022-01568-2   
+
+Neal et al. (2018). The 2018 rift eruption and summit collapse of Kīlauea Volcano. *Science, 363(6425), 367-374.* https://doi.org/10.1126/science.aav7046 
+
+Romero, Simon. (2018). Hawaii's Volcano Country, Where Land is Cheap and the Living is Risky. *The New York Times.* https://www.nytimes.com/2018/05/25/us/hawaii-volcano-housing.html
+
+United States Geological Survey. (1997). *Lava flow hazard zone maps.*
+https://hilo.hawaii.edu/natural-hazards/volcanoes/documents/natural-hazards/volcanoes/ 
+
+## Data Citations
+Walker K, Herman M (2026). *tidycensus: Load US Census Boundary and Attribute Data as 'tidyverse' and 'sf'-Ready Data Frames.* R package version 2.0.0, https://walker-data.com/tidycensus/ 
+
+Zoeller et al. (2020). *Kilauea 2018 lower East Rift Zone eruption - eruption shapefiles.* U.S. Geological Survey. https://doi.org/10.5066/P9S7UQKQ 

@@ -81,11 +81,6 @@ library(sf) # to create maps
 library(tidycensus) # to access census data
 ```
 
-```{r}
-# POTENTIALLY REMOVE LATER 
-#census_api_key("2466385995cfe3290b7fde968efdf603c3251a56", install = TRUE, overwrite=TRUE)
-```
-
 # Data Exploration and Visualization
 ## Access Census Data
 Use `get_acs()` to retrieve the 5-year estimates for census tracts in Hawai'i County from 2013-2017 and 2019-2023.

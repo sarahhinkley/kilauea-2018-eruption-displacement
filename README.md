@@ -32,6 +32,9 @@ The population, income, and renter and owner data come from ACS 5-year estimates
 ### USGS Lava Flow 
 The extent of the 2018 lava flow comes from U.S. Geological Survey shapefiles of the Fissure 8 lava flow (Flow A and Flow B). Fissure 8 produced most of the lava during the eruption, so the two flows were combined into one shape to represent the affected area. Each tract's distance from this shape was calculated in kilometers.
 
+## GitHub Pages
+The link to the blog post published on GitHub pages can be found [here](https://sarahhinkley.github.io/kilauea-2018-eruption-displacement/reports/blog-post.html).
+
 ## Author
 Sarah A. Hinkley: [GitHub Profile](https://github.com/sarahhinkley)
 
